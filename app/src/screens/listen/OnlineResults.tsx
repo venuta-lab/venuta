@@ -7,7 +7,7 @@ import { Segmented } from '../../components/ui'
 import { CARD_FADE, ScrollRow } from '../../components/ScrollRow'
 import type { OnlineAlbum, OnlineTrack } from '../../lib/engine'
 import { OFFLINE } from '../../lib/online'
-import { songLength, enqueueItems, playItems, toRemoteItem } from '../../lib/player'
+import { songLength, enqueueItems, playItems, toRemoteItem, usePlaysFrom } from '../../lib/player'
 import { playWithRadio } from '../../lib/radio'
 import { useNav } from './model'
 import { menuFor, onlineSongFacts, onlineSongWork, type Work } from '../../lib/actions'
@@ -338,6 +338,8 @@ export function OnlineTrackRow(props: {
 }) {
   const t = props.track
   const nav = useNav()
+  // Online, or Local when your file plays in its place.
+  const playsFrom = usePlaysFrom(nav.root, t)
   const artists = t.artists.join(', ') || 'Unknown artist'
   const menu = () =>
     menuFor(
@@ -372,7 +374,7 @@ export function OnlineTrackRow(props: {
       <span className="truncate text-[13px] text-ink/60">{t.album ?? ''}</span>
       <span className="text-right text-[12.5px] tabular-nums text-ink/55">{songLength(t.duration_ms)}</span>
       <span className="min-w-0">
-        <AvailabilityBadge availability="online" />
+        <AvailabilityBadge availability={playsFrom} />
       </span>
       <span className="flex items-center justify-end gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
         <button

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { catalogNow } from './catalog'
+import { catalogNow, ensureCatalog } from './catalog'
 import {
   inApp,
   isSearchCancelled,
@@ -28,6 +28,7 @@ import {
   appendItems,
   getPlayerState,
   isOnline,
+  needsLibrary,
   next,
   onPlayer,
   playItems,
@@ -236,6 +237,8 @@ const fromText = (f: From) => JSON.stringify(f)
  *  what comes next. `ask`: the radio's first answer, asked once the music is playing (null:
  *  `radio` is that answer already). */
 async function begin(root: string, items: QueueItem[], index: number, from: From, radio: OnlineRadio | null, ask: (() => Promise<OnlineRadio>) | null, asked: RadioEndpoint | null) {
+  // The library first (just after a start), so the queue and its session are set in one go.
+  if (needsLibrary(root, items)) await ensureCatalog(root)
   const room = !!roomRoute()
   const key = room ? `room:${++roomCount}` : fromText(from)
   let played: Promise<unknown>

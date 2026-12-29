@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { OnlineSuggestion } from '../../lib/engine'
-import { current, queueKey, toRemoteItem, usePlayerValue } from '../../lib/player'
+import { toRemoteItem, useRowsPlaying } from '../../lib/player'
 import { playWithRadio } from '../../lib/radio'
 import { useNav } from './model'
 import { CollectionCard, OnlineSongCard } from './OnlineCards'
@@ -35,17 +35,14 @@ export function useOnlineCards(items: OnlineSuggestion[], label: string, width?:
   const queue = useMemo(() => songs.map(toRemoteItem), [songs])
   // A row of videos draws its other cards wide too, so the row reads as one.
   const videoRow = songs.length > 0 && songs.every(isVideo)
-  const nowKey = usePlayerValue((st) => {
-    const c = current(st)
-    return c ? queueKey(c) : ''
-  })
+  const nowRows = useRowsPlaying(root, queue)
   return items.map((c) => {
     const key = keyOfCard(c)
     let node: React.ReactNode
     switch (c.kind) {
       case 'song': {
         const at = songs.indexOf(c.track)
-        node = <OnlineSongCard track={c.track} width={width} now={queueKey(queue[at]) === nowKey} onPlay={() => void playWithRadio(root, queue[at])} />
+        node = <OnlineSongCard track={c.track} width={width} now={nowRows[at]} onPlay={() => void playWithRadio(root, queue[at])} />
         break
       }
       case 'album':

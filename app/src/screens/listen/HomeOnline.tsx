@@ -5,7 +5,7 @@ import { CARD_FADE, CHIP_FADE, ScrollRow } from '../../components/ScrollRow'
 import { RemoteArt } from '../../components/RemoteArt'
 import { inApp, type OnlineShelf, type OnlineTrack } from '../../lib/engine'
 import { playWithRadio } from '../../lib/radio'
-import { current, queueKey, toRemoteItem, usePlayerValue } from '../../lib/player'
+import { toRemoteItem, useRowsPlaying } from '../../lib/player'
 import { statsOf, type Play } from '../../lib/stats'
 import { trackAt } from '../../lib/catalog'
 import { artistFor, useCardWidth, useNav, type Library } from './model'
@@ -98,18 +98,16 @@ const songsOf = (s: OnlineShelf): OnlineTrack[] => s.items.flatMap((i) => (i.kin
 export function QuickPicks({ shelf }: { shelf: OnlineShelf }) {
   const { root } = useNav()
   const songs = useMemo(() => songsOf(shelf).slice(0, 16), [shelf])
-  const nowKey = usePlayerValue((s) => {
-    const c = current(s)
-    return c ? queueKey(c) : ''
-  })
+  const items = useMemo(() => songs.map(toRemoteItem), [songs])
+  const nowRows = useRowsPlaying(root, items)
   if (!songs.length) return null
   return (
     <section className="mt-10">
       <h2 className="title mb-3 text-[19px]">{shelf.title}</h2>
       <ol className="grid gap-x-6 gap-y-0.5 md:grid-cols-2">
         {songs.map((t, i) => {
-          const item = toRemoteItem(t)
-          const now = queueKey(item) === nowKey
+          const item = items[i]
+          const now = nowRows[i]
           return (
             <li key={t.track_id}>
               <button onClick={() => void playWithRadio(root, item)} className={`group grid h-[54px] w-full grid-cols-[22px_42px_minmax(0,1fr)] items-center gap-3 rounded-xl px-2 text-left hover:bg-ink/[0.05] ${now ? 'text-accent-ink' : ''}`} title={`Play “${t.title}” and songs like it`}>

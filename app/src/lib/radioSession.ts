@@ -266,6 +266,20 @@ export function hybridRows<M, R>(
   })
 }
 
+/** Rows of any kind as they play: an online row that is a song you have (`owns` finds it) becomes
+ *  your file, in the same place; every other row stays as it is. The very list given comes back
+ *  when nothing in it changes. */
+export function withYourFiles<R>(rows: R[], online: (r: R) => boolean, owns: (r: R) => R | undefined): R[] {
+  let changed = false
+  const out = rows.map((r) => {
+    const yours = online(r) ? owns(r) : undefined
+    if (yours === undefined) return r
+    changed = true
+    return yours
+  })
+  return changed ? out : rows
+}
+
 /** Sessions of queues that were replaced, the last `max` of them, by their queue: Undo puts a
  *  replaced queue back, and with its session the radio goes on where it was (its pages, its
  *  chips, its name) instead of starting over. Kept while the window is open. */

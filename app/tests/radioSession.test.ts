@@ -22,6 +22,7 @@ import {
   saveSession,
   sessionShelf,
   upcomingReplaced,
+  withYourFiles,
   type RadioSession,
 } from '../src/lib/radioSession.ts'
 import type { OnlineRadio } from '../src/lib/engine.ts'
@@ -179,6 +180,19 @@ test('your copy takes the same song’s place, in the same order, repeats and al
   // Switched off: everything streams, as YouTube Music's own app plays it.
   const off = hybridRows([track('a'), track('b')], false, (t) => owned.get(t.track_id), (m) => `LOCAL:${m}`, (t) => `ONLINE:${t.track_id}`)
   assert.deepEqual(off, ['ONLINE:a', 'ONLINE:b'])
+})
+
+test('a playlist’s online songs you have play from your files, everything else as it was', () => {
+  type Row = { path: string; id?: string }
+  const online = (r: Row) => !r.path
+  const owns = (r: Row): Row | undefined => (r.id === 'b' ? { path: 'b.flac' } : undefined)
+  const rows: Row[] = [{ path: '', id: 'a' }, { path: '', id: 'b' }, { path: 'mine.flac', id: 'b' }, { path: '', id: 'b' }]
+  const played = withYourFiles(rows, online, owns)
+  assert.deepEqual(played, [{ path: '', id: 'a' }, { path: 'b.flac' }, { path: 'mine.flac', id: 'b' }, { path: 'b.flac' }])
+  // The one chosen keeps its place, and going over the list again changes nothing.
+  assert.equal(withYourFiles(played, online, owns), played)
+  const none = [{ path: '', id: 'a' }]
+  assert.equal(withYourFiles(none, online, owns), none)
 })
 
 const memoryStore = () => {

@@ -2,7 +2,7 @@ import { askAddSongs } from '../../components/AddToPlaylist'
 import { deleteYtmUpload } from '../../lib/actions'
 import { ytmSignIn, type OnlineSuggestion, type YtmTrack } from '../../lib/engine'
 import { notify } from '../../lib/notify'
-import { current, enqueueItems, onlineEntryFrom, playItems, queueKey, toRemoteItem, toggle, usePlayerValue, type From } from '../../lib/player'
+import { enqueueItems, onlineEntryFrom, playItems, toRemoteItem, toggle, useRowsPlaying, type From } from '../../lib/player'
 import { useYtmPart, useYtmStatus, type YtmPart } from '../../lib/ytmLibrary'
 import { useNav } from './model'
 import { useMemo, useState } from 'react'
@@ -91,12 +91,9 @@ export function YtmSongs({ part, label, empty }: { part: 'songs' | 'upload_songs
   const { value, problem, loading } = useYtmPart<YtmTrack[]>(part)
   const [sort, setSort] = useState<YtmSort>('added')
   const tracks = useMemo(() => sortedBy(value ?? [], sort, (t) => t.title), [value, sort])
-  const items = tracks.map(toRemoteItem)
+  const items = useMemo(() => tracks.map(toRemoteItem), [tracks])
   const from: From = { kind: 'search', ref: label, label }
-  const nowKey = usePlayerValue((st) => {
-    const c = current(st)
-    return c ? queueKey(c) : ''
-  })
+  const nowRows = useRowsPlaying(root, items)
   return (
     <div className="pb-16">
       <YtmSignInAgain />
@@ -116,8 +113,8 @@ export function YtmSongs({ part, label, empty }: { part: 'songs' | 'upload_songs
               <OnlineTrackRow
                 key={`${keyOf(t)}:${i}`}
                 track={t}
-                now={keyOf(t) === nowKey}
-                onPlay={() => (keyOf(t) === nowKey ? void toggle() : void playItems(root, items, i, from))}
+                now={nowRows[i]}
+                onPlay={() => (nowRows[i] ? void toggle() : void playItems(root, items, i, from))}
                 onQueue={(next) => void enqueueItems(root, [toRemoteItem(t)], next)}
                 onAdd={() => askAddSongs([{ online: onlineEntryFrom(t) }], t.title)}
                 facts={{ upload: !!t.delete_id }}

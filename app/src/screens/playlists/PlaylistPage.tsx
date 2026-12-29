@@ -39,6 +39,7 @@ import {
   toItem,
   toggle,
   usePlayerValue,
+  withMyCopies,
   type QueueItem,
 } from '../../lib/player'
 import { notify } from '../../lib/notify'
@@ -391,8 +392,11 @@ export function PlaylistPage(props: {
   const isNow = fromIs(nowFrom, 'playlist', name)
   const from = useMemo(() => playlistFrom(name), [name])
 
+  /** The row is what plays now: as the row says it, or your file in an online song's place. */
+  const isPlaying = (r: Row) =>
+    isNow && !!nowKey && (rowKey(r) === nowKey || (isRemote(r) && !!r.online && queueKey(withMyCopies(root, [onlineItem(r.online)])[0]) === nowKey))
   const playFrom = async (row: Row) => {
-    if (rowKey(row) === nowKey && isNow) return void toggle()
+    if (isPlaying(row)) return void toggle()
     // Read just now (before the queue came): ask for it.
     const list = songs.length ? songs : queueOf(await playlistQueue(root, name))
     const i = list.findIndex((q) => queueKey(q) === rowKey(row))
@@ -551,7 +555,7 @@ export function PlaylistPage(props: {
       style={style}
       grab={grab}
       inGroup={inGroup}
-      state={rowKey(r) && rowKey(r) === nowKey && isNow ? (playing ? 'playing' : 'paused') : 'no'}
+      state={isPlaying(r) ? (playing ? 'playing' : 'paused') : 'no'}
       badge={mixed}
       onPlay={() => void playFrom(r)}
       onRemove={() => {

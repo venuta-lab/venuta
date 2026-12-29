@@ -1,6 +1,6 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
-import { useEffect, useState, useSyncExternalStore } from 'react'
-import { trackAt } from './catalog'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { catalogNow, ensureCatalog, trackAt } from './catalog'
 import {
   inApp,
   type Availability,
@@ -16,6 +16,9 @@ import { notify } from './notify'
 import { keepPlayable, planEnqueue } from './queueRules'
 import { roomRoute } from './roomRoute'
 import { isLocalOnly } from './localOnly'
+import { listening } from './listening'
+import { ownedIndex } from './owned'
+import { withYourFiles } from './radioSession'
 import { isAwake, onAwake } from './motion'
 import { canSeekNow } from './streamWait'
 import type { DeviceKind, OutputChoices } from './outputPicker'
@@ -341,6 +344,52 @@ export const remoteArtUrl = (q: QueueItem | null | undefined): string | undefine
 /** What tells queue rows apart: the library path, or the online song's stable id. */
 export const queueKey = (q: QueueItem) => (isOnline(q) && q.online?.kind === 'online' ? `online:${q.online.provider}:${q.online.track_id}` : q.path)
 
+/** The lookup of your songs, made once for each reading of the library. */
+let copies: { of: CatalogTrack[]; owns: ReturnType<typeof ownedIndex<CatalogTrack>> } | null = null
+
+/** An online song of the catalog (not one a room's host streams), which your file can stand for. */
+const canBeYours = (q: QueueItem) => isOnline(q) && !fromRoomHost(q)
+
+/** These rows as they play. With Play my copy on, an online song that is in your library as the
+ *  same song (lib/owned.ts) is your file, in the same place: in a playlist, an album, search,
+ *  the queue, everywhere. Otherwise the rows as they are. */
+export function withMyCopies(root: string, items: QueueItem[]): QueueItem[] {
+  const mine = listening().play_my_copy ? catalogNow(root) : null
+  if (!mine?.length) return items
+  if (copies?.of !== mine) copies = { of: mine, owns: ownedIndex(mine) }
+  const { owns } = copies
+  return withYourFiles(items, canBeYours, (q) => {
+    const yours = owns(q)
+    return yours && { ...toItem(yours), availability: 'local_preferred' as const }
+  })
+}
+
+/** Where an online song of a list plays from, for its badge: your file when it stands for it. */
+export function usePlaysFrom(root: string, t: RemoteTrack): Availability {
+  const mine = catalogNow(root)
+  const on = listening().play_my_copy
+  // oxlint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => availabilityOf(withMyCopies(root, [remoteItemOf(t)])[0]), [root, t, mine, on])
+}
+
+/** The library has to be read before these rows can play from your files (just after a start). */
+export const needsLibrary = (root: string, items: QueueItem[]) => inApp() && !!root && listening().play_my_copy && !catalogNow(root) && items.some(canBeYours)
+
+/** Which rows of a page's list are the song playing now, whether it plays online or from your
+ *  file in its place. */
+export function useRowsPlaying(root: string, items: QueueItem[]): boolean[] {
+  const nowKey = usePlayerValue((s) => {
+    const c = current(s)
+    return c ? queueKey(c) : ''
+  })
+  const mine = catalogNow(root)
+  const on = listening().play_my_copy
+  // Read again when the library is, or when the switch changes.
+  // oxlint-disable-next-line react-hooks/exhaustive-deps
+  const played = useMemo(() => withMyCopies(root, items), [root, items, mine, on])
+  return useMemo(() => items.map((q, i) => !!nowKey && (queueKey(q) === nowKey || queueKey(played[i]) === nowKey)), [items, played, nowKey])
+}
+
 /** A song ready to play (from `playlistQueue`) as a queue row: your file with all the library
  *  knows about it, or the online song. Null for a library song the catalog doesn't have yet. */
 export function fromPlayable(p: Playable): QueueItem | null {
@@ -512,10 +561,17 @@ function offerBack(before: Kept | null, items: QueueItem[], from: string) {
 const LOCAL_ONLY_NOTE = "Local only is on, so online songs don't play. Switch it off in Settings, Online."
 
 /** `play` for queue rows of any kind: library songs and online ones, mixed. */
-export function playItems(root: string, items: QueueItem[], index = 0, from: From | string = '', before: Kept | null = keep()) {
+export function playItems(root: string, items: QueueItem[], index = 0, from: From | string = '', before: Kept | null = keep()): Promise<unknown> {
   // In a room: the songs go to the room, and play there.
   const room = roomRoute()
   if (room) return room.play(items, index)
+  if (needsLibrary(root, items)) return ensureCatalog(root).then(() => playNow(root, items, index, from, before))
+  return playNow(root, items, index, from, before)
+}
+
+function playNow(root: string, items: QueueItem[], index: number, from: From | string, before: Kept | null): Promise<unknown> {
+  // Your file in place of the same online song (before Local only looks: your file plays there).
+  items = withMyCopies(root, items)
   // Local only: your songs play, online ones are left out of the queue.
   if (isLocalOnly()) {
     const mine = keepPlayable(items, index, (q) => !isOnline(q))
@@ -567,6 +623,10 @@ export const playAll = (root: string, tracks: CatalogTrack[], from: From | strin
 
 /** `playAll` for queue rows of any kind. */
 export async function playAllItems(root: string, items: QueueItem[], from: From | string, how: 'order' | 'shuffle' = 'order') {
+  if (!roomRoute()) {
+    if (needsLibrary(root, items)) await ensureCatalog(root)
+    items = withMyCopies(root, items)
+  }
   if (isLocalOnly()) items = items.filter((q) => !isOnline(q))
   if (!items.length) return void notify(LOCAL_ONLY_NOTE)
   // What to offer back is the queue as it was before shuffle was switched for this play.
@@ -592,6 +652,8 @@ export function followItems(root: string, next: QueueItem[], from: From) {
   if (!lastSet || lastSet.from !== f || !fromIs(state.from, from.kind, from.ref)) return
   const cur = state.index >= 0 ? state.queue[state.index] : undefined
   if (!cur) return
+  // The queue holds your files for the songs you have: the new list is read the same way.
+  next = withMyCopies(root, next)
   const queued = state.queue.map(queueKey).sort()
   const made = [...lastSet.keys].sort()
   if (queued.length !== made.length || queued.some((p, i) => p !== made[i])) return
@@ -635,9 +697,11 @@ export const enqueue = (root: string, tracks: CatalogTrack[], nextUp: boolean) =
 /** `enqueue` for queue rows of any kind. */
 /** Add songs to the queue (next, or at the end), never one already coming up: Play next on a
  *  song coming up later moves it up instead (lib/queueRules.ts). */
-export function enqueueItems(root: string, items: QueueItem[], nextUp: boolean) {
+export function enqueueItems(root: string, items: QueueItem[], nextUp: boolean): Promise<unknown> {
   const room = roomRoute()
   if (room) return room.enqueue(items, nextUp)
+  if (needsLibrary(root, items)) return ensureCatalog(root).then(() => enqueueItems(root, items, nextUp))
+  items = withMyCopies(root, items)
   if (isLocalOnly()) {
     items = items.filter((q) => !isOnline(q))
     if (!items.length) {

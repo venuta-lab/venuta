@@ -15,7 +15,7 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { onlineCollection, ytmCloseToCollaborators, ytmPlaylistCover, ytmPlaylistCoverClear, ytmInvite, ytmPlaylist, ytmPlaylistDelete, ytmPlaylistEdit, ytmVote, type OnlineCollection, type OnlineTrack, type RadioEndpoint, type YtmContributor, type YtmEdit, type YtmPlaylist, type YtmTrack } from '../../lib/engine'
 import { notify } from '../../lib/notify'
 import { onlineProblem } from '../../lib/online'
-import { current, enqueueItems, fromIs, onlineEntryFrom, playAllItems, playItems, queueKey, toRemoteItem, toggle, usePlayerValue, type From } from '../../lib/player'
+import { enqueueItems, fromIs, onlineEntryFrom, playAllItems, playItems, toRemoteItem, toggle, usePlayerValue, useRowsPlaying, type From } from '../../lib/player'
 import { isRadioList, listIdOf, playRadioAt } from '../../lib/radio'
 import { radioOfCard } from '../../lib/mixes'
 import { listRadio } from '../../lib/radioSession'
@@ -108,13 +108,11 @@ export function OnlineCollectionPage({ collection: c, onBack }: { collection: On
   // Start radio: the radio its page's button names, else the playlist's list's (Liked music's is
   // RDAMPLLM). A podcast has none, and a radio is its own.
   const radio = tracks?.length && list ? listRadio(radioButton, list) : null
-  const nowKey = usePlayerValue((s) => {
-    const now = current(s)
-    return now ? queueKey(now) : ''
-  })
+  // The rows playing now: the online song, or your file in its place.
+  const nowRows = useRowsPlaying(root, items)
   const playing = usePlayerValue((s) => s.playing)
   const nowFrom = usePlayerValue((s) => s.from)
-  const isNow = fromIs(nowFrom, 'search', c.title) && (tracks ?? []).some((t) => keyOf(t) === nowKey)
+  const isNow = fromIs(nowFrom, 'search', c.title) && nowRows.includes(true)
   const total = (tracks ?? []).reduce((n, t) => n + (t.duration_ms ?? 0), 0)
   const podcast = c.kind === 'podcast'
   const unit = podcast ? 'episode' : 'song'
@@ -206,8 +204,8 @@ export function OnlineCollectionPage({ collection: c, onBack }: { collection: On
   const row = (t: YtmTrack, i: number) => (
     <OnlineTrackRow
       track={t}
-      now={isNow && keyOf(t) === nowKey}
-      onPlay={() => (isNow && keyOf(t) === nowKey ? void toggle() : void playItems(root, items, i, from))}
+      now={isNow && nowRows[i]}
+      onPlay={() => (isNow && nowRows[i] ? void toggle() : void playItems(root, items, i, from))}
       onQueue={(next) => void enqueueItems(root, [toRemoteItem(t)], next)}
       onAdd={() => askAddSongs([{ online: onlineEntryFrom(t) }], t.title)}
     />
